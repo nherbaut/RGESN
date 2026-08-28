@@ -252,9 +252,14 @@ PAGE = """
             vertical-align: top;
         }
 
-        #rgesn th:nth-child(3),
-        #rgesn td:nth-child(3) {
+        #rgesn th:nth-child(4),
+        #rgesn td:nth-child(4) {
             min-width: 28rem;
+        }
+
+        .selection-column {
+            min-width: 6rem !important;
+            text-align: center;
         }
 
         .column-filter {
@@ -332,6 +337,15 @@ PAGE = """
                 </button>
             </form>
         {% endif %}
+
+        <button
+            id="generate-docx"
+            class="btn btn-primary ms-auto"
+            type="button"
+            disabled
+        >
+            Générer le document Word
+        </button>
     </div>
 
     <div class="table-responsive">
@@ -341,6 +355,9 @@ PAGE = """
         >
             <thead>
                 <tr>
+                    <th data-dt-order="disable" class="selection-column">
+                        Sélection
+                    </th>
                 {% for column in columns %}
                     <th>
                         <div>{{ column }}</div>
@@ -348,7 +365,7 @@ PAGE = """
                         {% if column in filter_options %}
                             <details
                                 class="filter-dropdown column-filter"
-                                data-column="{{ loop.index0 }}"
+                                data-column="{{ loop.index }}"
                                 data-match="{{ 'contains' if column == multi_value_column else 'exact' }}"
                             >
                                 <summary
@@ -391,7 +408,7 @@ PAGE = """
                             <input
                                 type="search"
                                 class="form-control form-control-sm column-filter"
-                                data-column="{{ loop.index0 }}"
+                                data-column="{{ loop.index }}"
                                 placeholder="Filtrer"
                                 aria-label="Filtrer {{ column }}"
                             >
@@ -403,7 +420,18 @@ PAGE = """
 
             <tbody>
             {% for row in rows %}
-                <tr>
+                <tr
+                    data-criterion-id="{{ row['Numéro'] }}"
+                    data-theme="{{ row['Thématique'] }}"
+                    data-criterion="{{ row['Critère'] }}"
+                >
+                    <td class="selection-column">
+                        <input
+                            type="checkbox"
+                            class="form-check-input row-selector"
+                            aria-label="Sélectionner le critère {{ row['Numéro'] }}"
+                        >
+                    </td>
                 {% for column in columns %}
 
                     {% if column == "Numéro" %}
@@ -466,11 +494,15 @@ PAGE = """
     src="https://cdn.datatables.net/2.3.6/js/dataTables.bootstrap5.min.js">
 </script>
 
+<script
+    src="https://unpkg.com/docx@9.5.1/dist/index.umd.cjs">
+</script>
+
 <script>
 const table = new DataTable("#rgesn", {
     paging: false,
 
-    order: [[1, "asc"]],
+    order: [[2, "asc"]],
 
     layout: {
         topStart: null,
@@ -614,6 +646,182 @@ const initializeFilters = () => {
 
 initializeFilters();
 table.on("draw", initializeFilters);
+
+const documentButton = document.querySelector("#generate-docx");
+
+const selectedRows = () => [
+    ...document.querySelectorAll(".row-selector:checked")
+].map(checkbox => checkbox.closest("tr"));
+
+const updateDocumentButton = () => {
+    const count = selectedRows().length;
+
+    documentButton.disabled = count === 0;
+    documentButton.textContent = count === 0
+        ? "Générer le document Word"
+        : `Générer le document Word (${count})`;
+};
+
+document.addEventListener("change", event => {
+    if (event.target.classList.contains("row-selector")) {
+        updateDocumentButton();
+    }
+});
+
+const tableBorders = {
+    top: { style: docx.BorderStyle.SINGLE, size: 6, color: "000000" },
+    bottom: { style: docx.BorderStyle.SINGLE, size: 6, color: "000000" },
+    left: { style: docx.BorderStyle.SINGLE, size: 6, color: "000000" },
+    right: { style: docx.BorderStyle.SINGLE, size: 6, color: "000000" },
+    insideHorizontal: { style: docx.BorderStyle.SINGLE, size: 6, color: "000000" },
+    insideVertical: { style: docx.BorderStyle.SINGLE, size: 6, color: "000000" }
+};
+
+const labelCell = label => new docx.TableCell({
+    children: [
+        new docx.Paragraph({
+            children: [new docx.TextRun({ text: label, bold: true })]
+        })
+    ]
+});
+
+const textCell = value => new docx.TableCell({
+    children: [new docx.Paragraph({ text: value })]
+});
+
+const criterionBlock = row => new docx.Table({
+    width: { size: 100, type: docx.WidthType.PERCENTAGE },
+    borders: tableBorders,
+    rows: [
+        new docx.TableRow({
+            children: [labelCell("ID"), textCell(row.dataset.criterionId)]
+        }),
+        new docx.TableRow({
+            children: [labelCell("Thématique"), textCell(row.dataset.theme)]
+        }),
+        new docx.TableRow({
+            children: [labelCell("Libellé du critère"), textCell(row.dataset.criterion)]
+        }),
+        new docx.TableRow({
+            children: [
+                labelCell("Évaluation"),
+                new docx.TableCell({
+                    children: [
+                        new docx.Paragraph({
+                            children: [
+                                new docx.CheckBox({
+                                    checked: false,
+                                    alias: "Conforme"
+                                }),
+                                new docx.TextRun(" Conforme    "),
+                                new docx.CheckBox({
+                                    checked: false,
+                                    alias: "Non conforme"
+                                }),
+                                new docx.TextRun(" Non conforme    "),
+                                new docx.CheckBox({
+                                    checked: false,
+                                    alias: "Non applicable"
+                                }),
+                                new docx.TextRun(" Non applicable")
+                            ]
+                        })
+                    ]
+                })
+            ]
+        }),
+        new docx.TableRow({
+            children: [
+                labelCell("Commentaire"),
+                new docx.TableCell({
+                    children: [
+                        new docx.Paragraph(""),
+                        new docx.Paragraph(""),
+                        new docx.Paragraph("")
+                    ]
+                })
+            ]
+        })
+    ]
+});
+
+const teamBlock = new docx.Table({
+    width: { size: 100, type: docx.WidthType.PERCENTAGE },
+    borders: tableBorders,
+    rows: [
+        new docx.TableRow({
+            children: [
+                new docx.TableCell({
+                    children: [
+                        new docx.Paragraph({
+                            children: [
+                                new docx.TextRun({
+                                    text: "Membres de l’équipe rédactrice",
+                                    bold: true
+                                })
+                            ]
+                        }),
+                        new docx.Paragraph(""),
+                        new docx.Paragraph(""),
+                        new docx.Paragraph(""),
+                        new docx.Paragraph(""),
+                        new docx.Paragraph(""),
+                        new docx.Paragraph("")
+                    ]
+                })
+            ]
+        })
+    ]
+});
+
+documentButton.addEventListener("click", async () => {
+    const rows = selectedRows();
+
+    if (rows.length === 0) {
+        return;
+    }
+
+    if (!window.docx) {
+        window.alert("La bibliothèque de génération Word n’a pas été chargée.");
+        return;
+    }
+
+    documentButton.disabled = true;
+    documentButton.textContent = "Génération du document…";
+
+    const children = [
+        new docx.Paragraph({
+            text: "Grille d’évaluation RGESN",
+            heading: docx.HeadingLevel.TITLE
+        }),
+        new docx.Paragraph({ text: `Critères sélectionnés : ${rows.length}` }),
+        new docx.Paragraph({ text: "" }),
+        teamBlock,
+        new docx.Paragraph({ children: [new docx.PageBreak()] })
+    ];
+
+    rows.forEach((row, index) => {
+        children.push(new docx.Paragraph({ text: "" }));
+        children.push(criterionBlock(row));
+
+        if (index < rows.length - 1) {
+            children.push(new docx.Paragraph({ text: "" }));
+        }
+    });
+
+    const documentFile = new docx.Document({
+        sections: [{ children }]
+    });
+    const blob = await docx.Packer.toBlob(documentFile);
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+
+    link.href = url;
+    link.download = "grille-evaluation-rgesn.docx";
+    link.click();
+    URL.revokeObjectURL(url);
+    updateDocumentButton();
+});
 
 document.addEventListener("click", event => {
     document.querySelectorAll(".filter-dropdown[open]").forEach(dropdown => {
