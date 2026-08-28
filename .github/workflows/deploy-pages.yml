@@ -2,7 +2,7 @@ name: Publier le référentiel RGESN
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   workflow_dispatch:
   schedule:
     - cron: "0 6 * * 1"
